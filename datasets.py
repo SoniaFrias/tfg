@@ -7,7 +7,7 @@ from sklearn.model_selection import train_test_split
 # Configuración
 N_CELLS_PER_SAMPLE = 5000
 RANDOM_SEED = 42
-VERBOSE = False
+VERBOSE = True
 
 # Marcadores
 MARKERS_BLAST = ['SSC-A','CD45','CD34','CD117']
@@ -31,11 +31,15 @@ def _safe_stratified_split(data, ratio, stratify_col, seed = RANDOM_SEED):
     data (pd.DataFrame): DataFrame con los datos
     ratio (float): Proporción de datos a dividir 
     stratify_col (str): Columna del DataFrame utilizado para stratify 
-    seed (int): Semilla ha utilizar
+    seed (int): Semilla a utilizar
 
   Returns:
     tuple[pd.DataFrame, pd.DataFrame]
   """
+  if ratio is None or ratio <= 0 or len(data) == 0:
+    return data, data.iloc[0:0]
+  if ratio >= 1 or len(data) == 1:
+    return data.iloc[0:0], data
   can_stratify = data[stratify_col] if data[stratify_col].value_counts().min() >= 2 else None
   return train_test_split(
     data,
@@ -224,18 +228,21 @@ def _create(db_path, test_ratio, val_ratio, load, markers, output_dir, save, tub
     tube (str | None): Tubo para filtrar si procede
   """
   train_ids, validation_ids, test_ids = split_by_patient(db_path, test_ratio, val_ratio, tube) 
+
+  has_val = val_ratio is not None and val_ratio > 0
+  has_test = test_ratio is not None and test_ratio > 0
+
   x_train, y_train = build_set(train_ids, db_path, load, markers, balanced=True)
-  x_validation, y_validation = build_set(validation_ids, db_path, load, markers)
-  x_test, y_test = build_set(test_ids, db_path, load, markers)
-  
-  if tube is not None:
-    output_dir = output_dir / tube
+  x_validation, y_validation = build_set(validation_ids, db_path, load, markers) if has_val else (None, None)
+  x_test, y_test = build_set(test_ids, db_path, load, markers) if has_test else (None, None)
     
   if save and output_dir is not None:
+    if tube is not None:
+      output_dir = output_dir / tube
     os.makedirs(db_path / output_dir, exist_ok=True)
     np.savez_compressed(db_path / output_dir / "train.npz", X=x_train, y=y_train)
-    np.savez_compressed(db_path / output_dir / "validation.npz", X=x_validation, y=y_validation)
-    np.savez_compressed(db_path / output_dir / "test.npz",  X=x_test,  y=y_test)
+    if has_val: np.savez_compressed(db_path / output_dir / "validation.npz", X=x_validation, y=y_validation)
+    if has_test: np.savez_compressed(db_path / output_dir / "test.npz",  X=x_test,  y=y_test)
 
 def create_datasets_BLAST(db_path, test_ratio, val_ratio, output_dir=None, save=False):
   """
@@ -265,6 +272,6 @@ def create_datasets_LAIP(db_path, test_ratio, val_ratio, output_dir=None, save=F
     _create(db_path, test_ratio, val_ratio, load_laip_sample, tube_markers, output_dir, save=save, tube=tube_name)
 
 path = Path('.')
-output = Path('data-balanced')
-create_datasets_BLAST(path / 'BLAST110', 0.2, 0.2, output_dir = output, save=False)
-create_datasets_LAIP(path / 'LAIP29', 0.2, 0.2, output_dir = output, save=False)
+output = Path('data-con-LAIP-test')
+create_datasets_BLAST(path / 'BLAST110', None, 0.2, output_dir = output, save=True)
+#create_datasets_LAIP(path / 'LAIP29', 0.2, 0.2, output_dir = output, save=False)
